@@ -9,7 +9,8 @@ and **Devin** agents keeping the owner's records.
 
 <!-- To show the player here: edit this file on github.com and drag the video into this spot. -->
 
-[![Dot: 2-minute demo video](https://img.youtube.com/vi/hDvNqcSmiRY/maxresdefault.jpg)](https://youtu.be/hDvNqcSmiRY)
+https://github.com/user-attachments/assets/4823f141-a115-4a1c-b470-5b7cd4df94c5
+
 
 ▶️ [Watch the 2-minute demo on YouTube](https://youtu.be/hDvNqcSmiRY): voice order → discount → slot → owner accepts → Devin agents update → customer confirmed
 
