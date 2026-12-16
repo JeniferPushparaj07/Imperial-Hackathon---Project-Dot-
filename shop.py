@@ -271,6 +271,23 @@ def list_orders() -> list[dict]:
     return sorted((v for k, v in db.items() if k.startswith("order:")), key=lambda o: -o["id"])
 
 
+MAX_QTY_PER_ITEM = int(os.environ.get("MAX_QTY_PER_ITEM", "50"))
+MAX_OPEN_ORDERS = int(os.environ.get("MAX_OPEN_ORDERS", "3"))
+
+
+def limit_error(pricing: dict, phone: str) -> str | None:
+    """Hard order limits, checked in Python before anything is saved. Returns the customer message."""
+    big = [l for l in pricing["lines"] if l["qty"] > MAX_QTY_PER_ITEM]
+    if big:
+        return (f"Wow, {big[0]['qty']} x {big[0]['name']}! 😮 Online orders are limited to {MAX_QTY_PER_ITEM} "
+                "per item. For bigger orders please call the shop and we'll sort it out together 📞")
+    mine = [o for o in open_orders() if o["phone"] == phone]
+    if len(mine) >= MAX_OPEN_ORDERS:
+        return (f"You already have {len(mine)} open orders with us 🌸 Please collect or wait for those "
+                "before placing a new one.")
+    return None
+
+
 def open_orders() -> list[dict]:
     return [o for o in list_orders() if o["status"] in ("new", "accepted", "ready")]
 
