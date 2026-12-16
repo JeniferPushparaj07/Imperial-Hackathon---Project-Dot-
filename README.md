@@ -9,7 +9,9 @@ and **Devin** agents keeping the owner's records.
 
 <!-- To show the player here: edit this file on github.com and drag the video into this spot. -->
 
-▶️ [Watch the 2-minute demo](Dot-presentation-video.mp4) (voice order → discount → slot → owner accepts → Devin agents update → customer confirmed)
+[![Dot: 2-minute demo video](https://img.youtube.com/vi/hDvNqcSmiRY/maxresdefault.jpg)](https://youtu.be/hDvNqcSmiRY)
+
+▶️ [Watch the 2-minute demo on YouTube](https://youtu.be/hDvNqcSmiRY): voice order → discount → slot → owner accepts → Devin agents update → customer confirmed
 
 ## 🔗 Live demo
 https://aida-daniyarova5--shopagent-web.us-east.modal.run
