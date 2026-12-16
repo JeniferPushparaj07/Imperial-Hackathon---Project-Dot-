@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from html import escape
 from pathlib import Path
 from typing import Literal
@@ -9,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from .orders import Business, InvalidOrder, list_orders, parse_reply, price_order, save_order
+from .orders import MARKER, Business, InvalidOrder, list_orders, parse_reply, price_order, save_order
 
 HERE = Path(__file__).resolve().parent
 BUSINESS = Business.model_validate_json((HERE / "business.json").read_text())
@@ -38,8 +39,25 @@ def system_prompt() -> str:
         "\nBrowser demo context: set customer_contact to \"web-demo\" without asking for it. "
         "In the JSON use exact menu names and the literal English value \"pickup\" or \"delivery\" "
         "for pickup_or_delivery, even when the conversation is in another language. "
-        "Only emit ORDER_CONFIRMED when the customer agrees to the order summary."
+        "Only emit ORDER_CONFIRMED when the customer agrees to the order summary.\n"
+        "Hard limit: every customer-facing reply is at most 3 short sentences."
     )
+
+
+def customer_facing_text(reply: str) -> str:
+    return MARKER.split(reply, maxsplit=1)[0].strip()
+
+
+def sentence_count(reply: str) -> int:
+    return sum(bool(part.strip()) for part in re.split(r"[.!?]+(?=\s|$)", customer_facing_text(reply)))
+
+
+def request_reply(client: anthropic.Anthropic, messages: list[dict[str, str]], prompt: str) -> str:
+    response = client.messages.create(model=MODEL, max_tokens=1200, system=prompt, messages=messages)
+    reply = "".join(block.text for block in response.content if block.type == "text").strip()
+    if not reply or response.stop_reason == "max_tokens":
+        raise HTTPException(502, "The assistant couldn’t finish its reply. Please try again.")
+    return reply
 
 
 class Turn(BaseModel):
@@ -76,21 +94,33 @@ def chat(body: Chat):
 
     try:
         with anthropic.Anthropic(api_key=api_key, timeout=30, max_retries=0) as client:
-            response = client.messages.create(
-                model=MODEL,
-                max_tokens=1200,
-                system=system_prompt(),
-                messages=[turn.model_dump() for turn in body.messages],
-            )
+            messages = [turn.model_dump() for turn in body.messages]
+            prompt = system_prompt()
+            reply = request_reply(client, messages, prompt)
+            if sentence_count(reply) > 3:
+                rewrite = request_reply(
+                    client,
+                    [
+                        *messages,
+                        {"role": "assistant", "content": reply},
+                        {"role": "user", "content": "Please rewrite the previous assistant reply."},
+                    ],
+                    prompt + (
+                        "\nFor this retry, rewrite the previous assistant reply in at most 3 short "
+                        "sentences in the same language. Keep any question and any ORDER_CONFIRMED "
+                        "block intact. Do not add a new order confirmation."
+                    ),
+                )
+                if not 1 <= sentence_count(rewrite) <= 3:
+                    raise HTTPException(502, "The assistant couldn’t finish its reply. Please try again.")
+                marker = MARKER.search(reply)
+                text = customer_facing_text(rewrite)
+                reply = f"{text}\n\n{reply[marker.start():]}" if marker else text
     except anthropic.APIError as exc:
         log.warning(
             "AI request failed (%s): %s", type(exc).__name__, exc.message.replace(api_key, "[REDACTED]")
         )
         raise HTTPException(502, "The assistant is unavailable right now. Please try again.") from exc
-
-    reply = "".join(block.text for block in response.content if block.type == "text").strip()
-    if not reply or response.stop_reason == "max_tokens":
-        raise HTTPException(502, "The assistant couldn’t finish its reply. Please try again.")
 
     try:
         message, draft = parse_reply(reply)

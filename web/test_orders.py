@@ -38,6 +38,52 @@ def test_separates_confirmation_from_reply(draft):
     assert parse_reply("What time works for you?") == ("What time works for you?", None)
 
 
+def test_sentence_count_excludes_prices_and_order_json(draft):
+    draft["notes"] = "First note. Second note! Third note? Fourth note."
+    assert browser.sentence_count(confirmation(draft)) == 1
+    assert browser.sentence_count("The total is £2.50. Pickup is at 10! Is that OK?\nThanks") == 4
+
+
+@pytest.mark.parametrize("rewrite_complies", [True, False])
+def test_chat_retries_overlong_reply_once_and_preserves_order(draft, monkeypatch, tmp_path, rewrite_complies):
+    db = tmp_path / "orders.db"
+    monkeypatch.setattr(browser, "ORDERS_DB", db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-for-test")
+    draft["items"][0]["unit_price"] = 2.50
+    draft["total"] = 8.25
+    original = "Thanks! We have your order. It’s for pickup. See you soon.\n\nORDER_CONFIRMED\n" + json.dumps(draft)
+    short_reply = "Thanks! See you at pickup."
+    rewritten = short_reply + "\n\nORDER_CONFIRMED\n{}" if rewrite_complies else original
+    claude = MagicMock()
+    create = claude.return_value.__enter__.return_value.messages.create
+    create.side_effect = [
+        SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn")
+        for text in (original, rewritten)
+    ]
+    monkeypatch.setattr(browser.anthropic, "Anthropic", claude)
+    messages = [
+        {"role": "user", "content": "Two croissants and a bun, Sam, pickup Friday at 10 am"},
+        {"role": "assistant", "content": "Two croissants and a bun for £8.25. Shall I confirm this order?"},
+        {"role": "user", "content": "Yes"},
+    ]
+
+    response = TestClient(browser.app).post("/api/chat", json={"messages": messages})
+
+    assert create.call_count == 2
+    first, retry = (call.kwargs for call in create.call_args_list)
+    assert "Hard limit: every customer-facing reply is at most 3 short sentences." in first["system"]
+    assert "Keep any question and any ORDER_CONFIRMED block intact." in retry["system"]
+    assert retry["messages"][-2] == {"role": "assistant", "content": original}
+    if rewrite_complies:
+        assert response.status_code == 200
+        assert response.json()["reply"] == short_reply
+        assert response.json()["order"]["total"] == 8.25
+        assert len(list_orders(db)) == 1
+    else:
+        assert response.status_code == 502
+        assert list_orders(db) == []
+
+
 @pytest.mark.parametrize("payload", ["not JSON", "{}", '{"items": []}'])
 def test_rejects_invalid_confirmation(payload):
     with pytest.raises(InvalidOrder, match="Malformed"):
