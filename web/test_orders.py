@@ -75,11 +75,21 @@ def test_reports_missing_ai_key(monkeypatch):
     assert response.json()["detail"] == "The AI key isn’t connected yet."
 
 
-def test_chat_saves_only_structured_confirmations(draft, monkeypatch, tmp_path):
+@pytest.mark.parametrize("incorrect_price,incorrect_total", [(True, False), (False, True), (True, True)])
+def test_chat_saves_only_structured_confirmations(
+    draft, monkeypatch, tmp_path, incorrect_price, incorrect_total
+):
     db = tmp_path / "orders.db"
     monkeypatch.setattr(browser, "ORDERS_DB", db)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-for-test")
-    replies = iter(["Shall I confirm this order?", confirmation(draft), "Thanks!\nORDER_CONFIRMED\n{}"])
+    draft["items"][0]["unit_price"] = 0 if incorrect_price else 2.50
+    draft["total"] = 3.25 if incorrect_total else 8.25
+    mismatched = confirmation(draft)
+    draft["items"][0]["unit_price"] = 2.50
+    draft["total"] = 8.25
+    replies = iter([
+        "Shall I confirm this order?", mismatched, confirmation(draft), "Thanks!\nORDER_CONFIRMED\n{}",
+    ])
 
     class Claude:
         def __enter__(self):
@@ -112,6 +122,18 @@ def test_chat_saves_only_structured_confirmations(draft, monkeypatch, tmp_path):
     ]
     response = client.post("/api/chat", json={"messages": messages})
     assert response.status_code == 200
+    assert response.json() == {
+        "reply": "The corrected total is £8.25. Shall I confirm this order?",
+        "order": None,
+    }
+    assert list_orders(db) == []
+
+    messages += [
+        {"role": "assistant", "content": response.json()["reply"]},
+        {"role": "user", "content": "Yes"},
+    ]
+    response = client.post("/api/chat", json={"messages": messages})
+    assert response.status_code == 200
     assert response.json()["reply"] == "Thanks, Sam!"
     assert response.json()["order"]["total"] == 8.25
     records = list_orders(db)
@@ -120,7 +142,7 @@ def test_chat_saves_only_structured_confirmations(draft, monkeypatch, tmp_path):
     page = client.get("/orders")
     assert page.status_code == 200
     assert "£8.25" in page.text
-    assert "Order total corrected from menu prices." in page.text
+    assert records[0]["warnings"] == []
 
     response = client.post("/api/chat", json={"messages": messages})
     assert response.status_code == 502

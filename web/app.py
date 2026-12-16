@@ -93,6 +93,11 @@ def chat(body: Chat):
         if not message:
             raise InvalidOrder("Missing customer-facing confirmation")
         order, warnings = price_order(draft, BUSINESS)
+        if warnings:
+            return {
+                "reply": f"The corrected total is £{order['total']:.2f}. Shall I confirm this order?",
+                "order": None,
+            }
         save_order(ORDERS_DB, order, warnings)
     except InvalidOrder as exc:
         log.warning("Order rejected: %s", exc)
