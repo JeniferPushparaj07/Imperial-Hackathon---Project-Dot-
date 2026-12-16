@@ -152,3 +152,10 @@ API for integrations: `GET /api/menu`, `GET /api/orders`, `GET /api/sheet-rows`,
   app on the day. The WhatsApp code path is in `app.py` and turns on with the tokens above.
 - The demo pages have no login; use sample data only.
 - Payments are out of scope: it's click & collect, paid in the shop.
+
+## 👩‍💻 Contributors
+| Name | LinkedIn | GitHub |
+|---|---|---|
+| **Aida Daniyarova** | [aida-dani](https://www.linkedin.com/in/aida-dani/) | [@AidaDaniyarova](https://github.com/AidaDaniyarova) |
+| **Jenifer Pushparaj** | [jenifer-pushparaj](https://www.linkedin.com/in/jenifer-pushparaj/) | [@JeniferPushparaj07](https://github.com/JeniferPushparaj07) |
+| **Darina Askarova** | [darina-askarova](https://www.linkedin.com/in/darina-askarova-8a1970237/) | [@Darynych](https://github.com/Darynych) |
