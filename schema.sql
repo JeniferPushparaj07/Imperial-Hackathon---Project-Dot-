@@ -27,7 +27,9 @@ create table orders (
   notes text,
   total numeric,
   slot text,
-  status text default 'awaiting_slot', -- awaiting_slot | pending_owner | confirmed | declined
+  fulfillment_type text default 'pickup',
+  status text default 'awaiting_slot', -- awaiting_slot | NEW | ACCEPTED | READY | DONE | REJECTED
+  rejection_reason text,
   created_at timestamptz default now()
 );
 
