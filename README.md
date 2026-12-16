@@ -1,11 +1,21 @@
-# ShopAgent 💐 an AI order assistant for small shops
+# Dot 💐 an AI order assistant for small shops
 
-Small shops (a florist, a butcher) get orders as messy chat messages and voice notes. ShopAgent turns them
+Small shops (a florist, a butcher) get orders as messy chat messages and voice notes. Dot turns them
 into exact, priced orders, gives each customer their loyalty discount, lets them pick a click & collect slot,
 and puts the owner in control with one tap. Everything runs on **Modal**, with **Claude** for understanding
 and **Devin** agents keeping the owner's records.
 
-**Live demo:** https://aida-daniyarova5--shopagent-web.us-east.modal.run
+## 🎬 Demo video
+
+<!-- To show the player here: edit this file on github.com and drag the video into this spot. -->
+
+https://github.com/user-attachments/assets/4823f141-a115-4a1c-b470-5b7cd4df94c5
+
+
+▶️ [Watch the 2-minute demo on YouTube](https://youtu.be/hDvNqcSmiRY): voice order → discount → slot → owner accepts → Devin agents update → customer confirmed
+
+## 🔗 Live demo
+https://aida-daniyarova5--shopagent-web.us-east.modal.run
 
 | Page | Link | Who |
 |---|---|---|
@@ -142,6 +152,13 @@ API for integrations: `GET /api/menu`, `GET /api/orders`, `GET /api/sheet-rows`,
   app on the day. The WhatsApp code path is in `app.py` and turns on with the tokens above.
 - The demo pages have no login; use sample data only.
 - Payments are out of scope: it's click & collect, paid in the shop.
+
+## 👩‍💻 Contributors
+| Name | LinkedIn | GitHub |
+|---|---|---|
+| **Aida Daniyarova** | [aida-dani](https://www.linkedin.com/in/aida-dani/) | [@AidaDaniyarova](https://github.com/AidaDaniyarova) |
+| **Jenifer Pushparaj** | [jenifer-pushparaj](https://www.linkedin.com/in/jenifer-pushparaj/) | [@JeniferPushparaj07](https://github.com/JeniferPushparaj07) |
+| **Darina Askarova** | [darina-askarova](https://www.linkedin.com/in/darina-askarova-8a1970237/) | [@Darynych](https://github.com/Darynych) |
 
 ## Browser demo
 
