@@ -1,5 +1,16 @@
 # ShopAgent: an AI order assistant for small shops
 
+## Live demo
+Base URL: https://aida-daniyarova5--shopagent-web.us-east.modal.run
+
+| Page | Link |
+|---|---|
+| Customer chat | [/](https://aida-daniyarova5--shopagent-web.us-east.modal.run/) |
+| Owner inbox | [/owner](https://aida-daniyarova5--shopagent-web.us-east.modal.run/owner) |
+| For the Devin agents | `/api/sheet-rows`, `/api/status`, `/api/summary` (see [DEVIN.md](DEVIN.md)) |
+
+Try it: open the customer chat, enter `447700900001` (a regular customer, 10% off) or any other number (new customer, 5% off), and order by text or voice note. Accept the order in the owner inbox.
+
 Customers of a florist or butcher message on WhatsApp, by text or voice note. The agent:
 1. turns a voice note into text (Whisper on a Modal GPU, VAD removes noise),
 2. pulls the order out against today's menu (Claude, structured JSON),
