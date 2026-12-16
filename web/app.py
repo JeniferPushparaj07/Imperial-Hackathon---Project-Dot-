@@ -111,11 +111,10 @@ def chat(body: Chat):
                         "block intact. Do not add a new order confirmation."
                     ),
                 )
-                if not 1 <= sentence_count(rewrite) <= 3:
-                    raise HTTPException(502, "The assistant couldn’t finish its reply. Please try again.")
-                marker = MARKER.search(reply)
-                text = customer_facing_text(rewrite)
-                reply = f"{text}\n\n{reply[marker.start():]}" if marker else text
+                if 1 <= sentence_count(rewrite) <= 3:
+                    marker = MARKER.search(reply)
+                    text = customer_facing_text(rewrite)
+                    reply = f"{text}\n\n{reply[marker.start():]}" if marker else text
     except anthropic.APIError as exc:
         log.warning(
             "AI request failed (%s): %s", type(exc).__name__, exc.message.replace(api_key, "[REDACTED]")

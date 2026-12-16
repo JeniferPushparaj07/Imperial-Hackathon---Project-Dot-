@@ -53,7 +53,8 @@ def test_chat_retries_overlong_reply_once_and_preserves_order(draft, monkeypatch
     draft["total"] = 8.25
     original = "Thanks! We have your order. It’s for pickup. See you soon.\n\nORDER_CONFIRMED\n" + json.dumps(draft)
     short_reply = "Thanks! See you at pickup."
-    rewritten = short_reply + "\n\nORDER_CONFIRMED\n{}" if rewrite_complies else original
+    rewritten = short_reply if rewrite_complies else "Thanks. We received the order. It is for pickup. Have a good day."
+    rewritten += "\n\nORDER_CONFIRMED\n{}"
     claude = MagicMock()
     create = claude.return_value.__enter__.return_value.messages.create
     create.side_effect = [
@@ -74,14 +75,11 @@ def test_chat_retries_overlong_reply_once_and_preserves_order(draft, monkeypatch
     assert "Hard limit: every customer-facing reply is at most 3 short sentences." in first["system"]
     assert "Keep any question and any ORDER_CONFIRMED block intact." in retry["system"]
     assert retry["messages"][-2] == {"role": "assistant", "content": original}
-    if rewrite_complies:
-        assert response.status_code == 200
-        assert response.json()["reply"] == short_reply
-        assert response.json()["order"]["total"] == 8.25
-        assert len(list_orders(db)) == 1
-    else:
-        assert response.status_code == 502
-        assert list_orders(db) == []
+    assert response.status_code == 200
+    expected_reply = short_reply if rewrite_complies else original.split("\n\n", 1)[0]
+    assert response.json()["reply"] == expected_reply
+    assert response.json()["order"]["total"] == 8.25
+    assert len(list_orders(db)) == 1
 
 
 @pytest.mark.parametrize("payload", ["not JSON", "{}", '{"items": []}'])
