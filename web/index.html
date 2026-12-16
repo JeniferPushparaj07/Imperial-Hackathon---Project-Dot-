@@ -121,6 +121,7 @@ function newChat() {
   history = [];
   transcript.replaceChildren();
   input.value = '';
+  input.disabled = send.disabled = !connected;
   status.textContent = '';
   bubble('Hi! What would you like to order?');
 }
@@ -136,6 +137,7 @@ byId('composer').addEventListener('submit', async event => {
   if (!value || send.disabled) return;
   const pending = [...history, {role: 'user', content: value}];
   const customerBubble = bubble(value, true);
+  let chatLimitReached = false;
   input.value = '';
   send.disabled = input.disabled = reset.disabled = true;
   status.textContent = 'The assistant is replying…';
@@ -146,6 +148,7 @@ byId('composer').addEventListener('submit', async event => {
       body: JSON.stringify({messages: pending}),
     });
     const data = await response.json();
+    chatLimitReached = response.status === 413;
     if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not send the message.');
     history = [...pending, {role: 'assistant', content: data.reply}];
     bubble(data.reply);
@@ -156,8 +159,9 @@ byId('composer').addEventListener('submit', async event => {
     input.value = value;
     status.textContent = error.message || 'Could not send the message. Please try again.';
   } finally {
-    send.disabled = input.disabled = reset.disabled = false;
-    input.focus();
+    send.disabled = input.disabled = chatLimitReached;
+    reset.disabled = false;
+    (chatLimitReached ? reset : input).focus();
   }
 });
 

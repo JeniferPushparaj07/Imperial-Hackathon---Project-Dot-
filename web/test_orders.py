@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,6 +74,32 @@ def test_reports_missing_ai_key(monkeypatch):
     response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "Hello"}]})
     assert response.status_code == 503
     assert response.json()["detail"] == "The AI key isn’t connected yet."
+
+
+def test_chat_accepts_long_history_and_suggests_reset_at_limit(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-for-test")
+    claude = MagicMock()
+    reply = claude.return_value.__enter__.return_value.messages.create
+    reply.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="What would you like to order?")],
+        stop_reason="end_turn",
+    )
+    monkeypatch.setattr(browser.anthropic, "Anthropic", claude)
+    client = TestClient(browser.app)
+    messages = [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "What would you like to order?"},
+    ] * 201 + [{"role": "user", "content": "Hello again"}]
+
+    response = client.post("/api/chat", json={"messages": messages[2:]})
+    assert response.status_code == 200
+    reply.assert_called_once()
+    assert len(reply.call_args.kwargs["messages"]) == 401
+
+    response = client.post("/api/chat", json={"messages": messages})
+    assert response.status_code == 413
+    assert response.json()["detail"] == "This chat is too long. Select New chat to start again."
+    reply.assert_called_once()
 
 
 @pytest.mark.parametrize("incorrect_price,incorrect_total", [(True, False), (False, True), (True, True)])

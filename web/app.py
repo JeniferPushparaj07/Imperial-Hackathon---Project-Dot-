@@ -16,6 +16,7 @@ BUSINESS = Business.model_validate_json((HERE / "business.json").read_text())
 PROMPT = (HERE / "order_prompt.txt").read_text()
 MODEL = os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5")
 ORDERS_DB = Path(os.getenv("ORDERS_DB", "~/.dot-data/orders.db")).expanduser()
+MAX_CHAT_MESSAGES = 401
 app = FastAPI()
 log = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ class Turn(BaseModel):
 
 
 class Chat(BaseModel):
-    messages: list[Turn] = Field(min_length=1, max_length=101)
+    messages: list[Turn] = Field(min_length=1)
 
 
 @app.get("/", include_in_schema=False)
@@ -62,6 +63,8 @@ def business_details():
 
 @app.post("/api/chat")
 def chat(body: Chat):
+    if len(body.messages) > MAX_CHAT_MESSAGES:
+        raise HTTPException(413, "This chat is too long. Select New chat to start again.")
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise HTTPException(503, "The AI key isn’t connected yet.")
     if len(body.messages) % 2 == 0 or any(
