@@ -43,3 +43,26 @@ python brain.py
 - `brain.py`: Claude extraction and reply (Person B)
 - `shop.py`: Supabase, pricing, tiers, spam guard, slots (Person C)
 - `schema.sql`: tables and demo menu/offers
+
+## Browser demo
+
+From the repository root, install the browser app dependencies and start the server:
+
+```bash
+python -m pip install -r web/requirements.txt
+python -m uvicorn web.app:app --host 127.0.0.1 --port 8000
+```
+
+Open [the chat](http://localhost:8000) and play the customer. Set `ANTHROPIC_API_KEY`
+in the server environment to enable replies (`ANTHROPIC_MODEL` is optional). No Meta
+accounts are needed. [Saved orders](http://localhost:8000/orders) are stored in SQLite
+at `~/.dot-data/orders.db` by default; set `ORDERS_DB` to override it. This is a local
+demo: the orders page has no login, so use sample data only and do not expose it publicly.
+
+Edit `web/business.json` to replace the sample name, menu, prices, hours and
+fulfillment options. Use GBP prices such as `"2.50"` and fulfillment keys `pickup`
+and/or `delivery`. Set `is_sample` to `false` when replacing the sample, then restart
+the server.
+
+Run browser app tests with `python -m pip install pytest` followed by
+`python -m pytest web`.

@@ -1,0 +1,127 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from web import app as browser
+from web.orders import InvalidOrder, list_orders, parse_reply, price_order
+
+
+@pytest.fixture
+def draft():
+    return {
+        "customer_name": "Sam",
+        "customer_contact": "not-verified",
+        "items": [
+            {"name": "butter croissant", "qty": 2, "unit_price": 0},
+            {"name": "Cinnamon bun", "qty": 1, "unit_price": 3.25},
+        ],
+        "total": 3.25,
+        "pickup_or_delivery": "pickup",
+        "address": "",
+        "time": "Friday at 10 am",
+        "notes": "",
+    }
+
+
+def confirmation(draft):
+    return "Thanks, Sam!\n\nORDER_CONFIRMED\n" + json.dumps(draft)
+
+
+def test_separates_confirmation_from_reply(draft):
+    reply, order = parse_reply(confirmation(draft))
+    assert reply == "Thanks, Sam!"
+    assert order.customer_name == "Sam"
+    assert parse_reply("What time works for you?") == ("What time works for you?", None)
+
+
+@pytest.mark.parametrize("payload", ["not JSON", "{}", '{"items": []}'])
+def test_rejects_invalid_confirmation(payload):
+    with pytest.raises(InvalidOrder, match="Malformed"):
+        parse_reply("Thanks!\nORDER_CONFIRMED\n" + payload)
+
+
+def test_reprices_using_only_configured_menu(draft):
+    _, original = parse_reply(confirmation(draft))
+    order, warnings = price_order(original, browser.BUSINESS)
+    assert order["total"] == 8.25
+    assert order["items"][0] == {"name": "Butter croissant", "qty": 2, "unit_price": 2.50}
+    assert order["customer_contact"] == "web-demo"
+    assert warnings == [
+        "Unit price corrected for Butter croissant.",
+        "Order total corrected from menu prices.",
+    ]
+
+
+def test_rejects_unknown_items_and_unsupported_delivery(draft):
+    draft["items"][0]["name"] = "Birthday cake"
+    _, order = parse_reply(confirmation(draft))
+    with pytest.raises(InvalidOrder, match="Unknown menu item"):
+        price_order(order, browser.BUSINESS)
+
+    draft["pickup_or_delivery"] = "delivery"
+    _, order = parse_reply(confirmation(draft))
+    with pytest.raises(InvalidOrder, match="Unavailable fulfillment"):
+        price_order(order, browser.BUSINESS)
+
+
+def test_reports_missing_ai_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = TestClient(browser.app)
+    assert client.get("/api/business").json()["ai_connected"] is False
+    response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "Hello"}]})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "The AI key isn’t connected yet."
+
+
+def test_chat_saves_only_structured_confirmations(draft, monkeypatch, tmp_path):
+    db = tmp_path / "orders.db"
+    monkeypatch.setattr(browser, "ORDERS_DB", db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-for-test")
+    replies = iter(["Shall I confirm this order?", confirmation(draft), "Thanks!\nORDER_CONFIRMED\n{}"])
+
+    class Claude:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        messages = SimpleNamespace(create=lambda **kwargs: model_reply(**kwargs))
+
+    def model_reply(**kwargs):
+        assert "Butter croissant - £2.50" in kwargs["system"]
+        assert "[BUSINESS NAME]" not in kwargs["system"]
+        assert kwargs["messages"][-1]["role"] == "user"
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=next(replies))],
+            stop_reason="end_turn",
+        )
+
+    monkeypatch.setattr(browser.anthropic, "Anthropic", lambda **kwargs: Claude())
+    client = TestClient(browser.app)
+    messages = [{"role": "user", "content": "Two croissants and a bun, Sam, pickup Friday at 10 am"}]
+    response = client.post("/api/chat", json={"messages": messages})
+    assert response.json() == {"reply": "Shall I confirm this order?", "order": None}
+    assert list_orders(db) == []
+
+    messages += [
+        {"role": "assistant", "content": response.json()["reply"]},
+        {"role": "user", "content": "Yes"},
+    ]
+    response = client.post("/api/chat", json={"messages": messages})
+    assert response.status_code == 200
+    assert response.json()["reply"] == "Thanks, Sam!"
+    assert response.json()["order"]["total"] == 8.25
+    records = list_orders(db)
+    assert len(records) == 1
+    assert records[0]["order"] == response.json()["order"]
+    page = client.get("/orders")
+    assert page.status_code == 200
+    assert "£8.25" in page.text
+    assert "Order total corrected from menu prices." in page.text
+
+    response = client.post("/api/chat", json={"messages": messages})
+    assert response.status_code == 502
+    assert list_orders(db) == records
