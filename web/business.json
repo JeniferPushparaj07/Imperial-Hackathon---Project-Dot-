@@ -1,0 +1,14 @@
+{
+  "is_sample": true,
+  "name": "Sample Bakery (replace me)",
+  "type": "bakery",
+  "menu": [
+    {"name": "Butter croissant", "price": "2.50"},
+    {"name": "Pain au chocolat", "price": "2.90"},
+    {"name": "Cinnamon bun", "price": "3.25"},
+    {"name": "Sourdough loaf", "price": "5.50"},
+    {"name": "Chocolate brownie", "price": "3.00"}
+  ],
+  "hours": "Tuesday–Saturday, 8 am–4 pm; closed Sunday and Monday",
+  "fulfillment": {"pickup": "Pickup only"}
+}
