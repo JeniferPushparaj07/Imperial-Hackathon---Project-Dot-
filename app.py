@@ -22,7 +22,7 @@ outbox = modal.Queue.from_name("shopagent-outbox", create_if_missing=True)  # bo
 web_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("fastapi[standard]", "httpx", "anthropic", "pydantic", "openpyxl")
-    .add_local_python_source("brain", "guardrails", "shop", "webchat")
+    .add_local_python_source("brain", "guardrails", "shop", "webchat", "devin")
     .add_local_file("menu.xlsx", "/root/menu.xlsx")  # default menu/offers/demo customers
     .add_local_file("static/dot-logo.png", "/root/static/dot-logo.png")
 )
@@ -128,6 +128,22 @@ def send_owner_buttons(order: dict):
                       {"id": f"rejected:{order['id']}", "title": "Reject"}])
 
 
+# ---------- Devin agents: pushed in the background so the customer never waits ----------
+@app.function(image=web_image, secrets=secrets, timeout=60)
+def notify_devin(event: dict):
+    import devin
+    return devin.on_event(event)
+
+
+def _notify_devin(event: dict):
+    import devin
+    if any(devin.configured().values()):
+        try:
+            notify_devin.spawn(event)
+        except Exception as e:  # never break the order flow because of Devin
+            print("devin spawn failed:", e)
+
+
 # ---------- Order status: one function for owner buttons, owner text and the Devin agents ----------
 def apply_status(order_id: int, status: str, reason: str = "") -> str:
     import shop
@@ -144,6 +160,7 @@ def apply_status(order_id: int, status: str, reason: str = "") -> str:
                      "Please message us if you'd like to change it."),
     }[o["status"]]
     send_text(o["phone"], customer_msg)
+    _notify_devin({"type": "status", "order_id": order_id, "status": o["status"]})
     next_btn = {"accepted": [{"id": f"ready:{order_id}", "title": "Ready"}],
                 "ready": [{"id": f"done:{order_id}", "title": "Collected"}]}.get(o["status"])
     done = f"Order #{order_id} -> {o['status'].upper()}. Customer notified."
@@ -219,7 +236,9 @@ def process_message(msg: dict):
                 return
             shop.set_slot(int(order_id), slot)
             send_text(phone, f"Got it, {slot} it is! Waiting for the shop to confirm 💌")
-            send_owner_buttons(shop.get_order(int(order_id)))
+            o = shop.get_order(int(order_id))
+            send_owner_buttons(o)
+            _notify_devin({"type": "new_order", "order": o})
         elif kind in CHOICE_STATUS and phone in owners:
             result = apply_status(int(rest), CHOICE_STATUS[kind])
             if "->" not in result:
@@ -275,6 +294,11 @@ def process_message(msg: dict):
         names = ", ".join(m["name"] for m in menu[:5])
         send_text(phone, f"Sorry, we don't have that on today's {shop.SHOP_NAME} menu. Today we have: {names}.")
         return
+    blocked = shop.limit_error(pricing, phone)
+    if blocked:
+        print("limit:", phone, blocked)
+        send_text(phone, blocked)
+        return
     order_id = shop.save_order(phone, order, pricing)
     reply = brain.write_reply(order, pricing, shop.get_customer(phone), text)
     send_slots(phone, order_id, reply, shop.slots_today())
@@ -327,8 +351,14 @@ def web():
     @api.post("/api/send")
     async def web_send(body: dict):
         user = body.get("user", "")
-        if body.get("choice"):
-            msg = _new_msg(user, type="interactive", interactive={"button_reply": {"id": body["choice"]}})
+        choice = body.get("choice")
+        if choice:
+            if user == "owner" and isinstance(choice, str):
+                action, separator, order_id = choice.partition(":")
+                alias = {"ok": "accepted", "no": "rejected"}.get(action)
+                if alias and separator and order_id.isdecimal():
+                    choice = f"{alias}:{order_id}"
+            msg = _new_msg(user, type="interactive", interactive={"button_reply": {"id": choice}})
         else:
             msg = _new_msg(user, type="text", text={"body": str(body.get("text", ""))[:2000]})
         await process_message.spawn.aio(msg)
@@ -381,6 +411,12 @@ def web():
         """Sheet manager: all orders in the tracker's exact column order; upsert by Order ID."""
         import shop
         return {"columns": shop.SHEET_COLUMNS, "rows": shop.sheet_rows()}
+
+    @api.get("/api/devin")
+    def devin_status():
+        """Which Devin agent connections are configured (no secrets shown)."""
+        import devin
+        return devin.configured()
 
     @api.get("/api/summary")
     def get_summary():
