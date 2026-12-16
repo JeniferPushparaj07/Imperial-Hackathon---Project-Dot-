@@ -54,8 +54,9 @@ python -m uvicorn web.app:app --host 127.0.0.1 --port 8000
 ```
 
 Open [the chat](http://localhost:8000) and play the customer. Set `ANTHROPIC_API_KEY`
-in the server environment to enable replies (`ANTHROPIC_MODEL` is optional). No Meta
-accounts are needed. [Saved orders](http://localhost:8000/orders) are stored in SQLite
+in the server environment to enable replies (`ANTHROPIC_MODEL` is optional). If your
+key requires a workspace header, set `ANTHROPIC_WORKSPACE_ID` to the Anthropic workspace
+ID. No Meta accounts are needed. [Saved orders](http://localhost:8000/orders) are stored in SQLite
 at `~/.dot-data/orders.db` by default; set `ORDERS_DB` to override it. This is a local
 demo: the orders page has no login, so use sample data only and do not expose it publicly.
 

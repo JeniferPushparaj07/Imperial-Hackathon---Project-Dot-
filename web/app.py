@@ -65,7 +65,8 @@ def business_details():
 def chat(body: Chat):
     if len(body.messages) > MAX_CHAT_MESSAGES:
         raise HTTPException(413, "This chat is too long. Select New chat to start again.")
-    if not os.getenv("ANTHROPIC_API_KEY"):
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
         raise HTTPException(503, "The AI key isn’t connected yet.")
     if len(body.messages) % 2 == 0 or any(
         turn.role != ("assistant" if i % 2 else "user")
@@ -73,8 +74,12 @@ def chat(body: Chat):
     ):
         raise HTTPException(422, "Chat history must alternate and end with a customer message.")
 
+    workspace_id = os.getenv("ANTHROPIC_WORKSPACE_ID")
+    headers = {"anthropic-workspace-id": workspace_id} if workspace_id else None
     try:
-        with anthropic.Anthropic(timeout=30, max_retries=0) as client:
+        with anthropic.Anthropic(
+            api_key=api_key, default_headers=headers, timeout=30, max_retries=0
+        ) as client:
             response = client.messages.create(
                 model=MODEL,
                 max_tokens=1200,
@@ -82,7 +87,9 @@ def chat(body: Chat):
                 messages=[turn.model_dump() for turn in body.messages],
             )
     except anthropic.APIError as exc:
-        log.warning("AI request failed: %s", type(exc).__name__)
+        log.warning(
+            "AI request failed (%s): %s", type(exc).__name__, exc.message.replace(api_key, "[REDACTED]")
+        )
         raise HTTPException(502, "The assistant is unavailable right now. Please try again.") from exc
 
     reply = "".join(block.text for block in response.content if block.type == "text").strip()
