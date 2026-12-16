@@ -49,6 +49,16 @@ def normalize_owner_choice(choice: str) -> str:
     return f"{mapped}:{rest}" if mapped else choice
 
 
+def _safe_csv_value(v) -> str:
+    """Neutralize spreadsheet formula injection on CSV export."""
+    s = str("" if v is None else v)
+    if s and s.lstrip(" \t\r")[:1] in ("=", "+", "-", "@"):
+        return "'" + s
+    if s[:1] in ("\t", "\r"):
+        return "'" + s
+    return s
+
+
 def sync_sheet_rows_to_csv(sheet_payload: dict, csv_path: Path) -> int:
     """Upsert rows from GET /api/sheet-rows into a local CSV tracker by Order ID."""
     columns = sheet_payload.get("columns") or []
@@ -65,7 +75,7 @@ def sync_sheet_rows_to_csv(sheet_payload: dict, csv_path: Path) -> int:
     for r in rows:
         oid = str(r.get("Order ID", "")).strip()
         if oid:
-            existing[oid] = {c: r.get(c, "") for c in columns}
+            existing[oid] = {c: _safe_csv_value(r.get(c, "")) for c in columns}
     ordered = sorted(existing.values(), key=lambda x: int(x["Order ID"]) if str(x["Order ID"]).isdigit() else 0)
     with csv_path.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=columns)

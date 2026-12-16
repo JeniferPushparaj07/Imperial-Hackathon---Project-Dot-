@@ -1200,7 +1200,11 @@ document.getElementById('exportCsvBtn').onclick = () => {
   const cols = sheetData.columns || [];
   const rows = sheetData.rows || [];
   if (!cols.length) return;
-  const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const csvCell = v => {
+    let s = String(v ?? '');
+    if (/^[\t\r ]*[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
   const lines = [cols.map(csvCell).join(',')].concat(
     rows.map(r => cols.map(c => csvCell(r[c])).join(','))
   );
