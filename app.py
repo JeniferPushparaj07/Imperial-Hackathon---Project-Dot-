@@ -203,12 +203,12 @@ def process_message(msg: dict):
             order = shop.set_slot(int(order_id), slot, phone)
             if order is None:
                 return
+            send_text(phone, f"Got it, {slot} it is! Waiting for the shop to confirm 💌")
             customer = shop.get_customer(phone)
             if not customer.get("name"):
                 customer = {**customer, "name": msg.get("contact_name")}
             flags = shop.check_suspicious(order, customer)
             send_text(owner, format_new_order_alert(order, customer, flags))
-            send_text(phone, f"Got it, {slot} it is! Waiting for the shop to confirm 💌")
         elif kind in ("ok", "no") and phone == owner and rest.isdecimal():
             if kind == "ok":
                 apply_status_change(int(rest), "ACCEPTED")

@@ -207,13 +207,21 @@ class AppTests(unittest.TestCase):
         app.process_message.local(message)
         set_slot.assert_called_once_with(12, "11:00", CUSTOMER)
         flags.assert_called_once_with(ORDER, {"name": "Sam"})
-        self.assertEqual(send.call_args_list, [
-            call(OWNER, app.format_new_order_alert(ORDER, {"name": "Sam"}, flags.return_value)),
+        expected = [
             call(CUSTOMER, "Got it, 11:00 it is! Waiting for the shop to confirm 💌"),
-        ])
+            call(OWNER, app.format_new_order_alert(ORDER, {"name": "Sam"}, flags.return_value)),
+        ]
+        self.assertEqual(send.call_args_list, expected)
         send.reset_mock()
         app.process_message.local(message)
         send.assert_not_called()
+
+        set_slot.side_effect = None
+        set_slot.return_value = ORDER
+        send.side_effect = [None, httpx.ConnectError("Owner alert failed")]
+        with self.assertRaises(httpx.ConnectError):
+            app.process_message.local(message)
+        self.assertEqual(send.call_args_list, expected)
 
     @patch.object(app, "handle_owner_message")
     @patch.object(app, "download_media", return_value=b"audio")
