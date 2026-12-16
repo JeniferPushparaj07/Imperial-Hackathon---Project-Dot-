@@ -21,6 +21,16 @@ import modal
 db = modal.Dict.from_name("shopagent-db", create_if_missing=True)
 DEFAULT_FILE = Path(__file__).with_name("menu.xlsx")
 SPAM_LIMIT = 5
+SHOP_NAME = os.environ.get("SHOP_NAME", "Petal & Stem")
+# Order lifecycle (same names as the Devin agents use, upper-cased in the sheet):
+# awaiting_slot -> new -> accepted -> ready -> done ; new/accepted/ready -> rejected
+STATUSES = ("new", "accepted", "ready", "done", "rejected")
+ALLOWED_FROM = {
+    "accepted": {"new"},
+    "ready": {"new", "accepted"},
+    "done": {"new", "accepted", "ready"},
+    "rejected": {"awaiting_slot", "new", "accepted", "ready"},
+}
 SHEET_ID = os.environ.get("SHEET_ID", "").strip()  # Google Sheet shared as "anyone with the link: viewer"
 SHEET_REFRESH_S = 60
 
@@ -213,7 +223,9 @@ def save_order(phone: str, order: dict, pricing: dict) -> int:
     db[f"order:{oid}"] = {
         "id": oid, "phone": phone, "items": pricing["lines"], "notes": order.get("notes", ""),
         "subtotal": pricing["subtotal"], "discount_pct": pricing["discount_pct"], "tier": pricing["tier"],
-        "total": pricing["total"], "slot": None, "status": "awaiting_slot", "created_at": _now(),
+        "total": pricing["total"], "slot": None, "status": "awaiting_slot", "reason": "",
+        "customer_name": order.get("customer_name") or get_customer(phone).get("name") or "",
+        "created_at": _now(), "updated_at": _now(),
     }
     return oid
 
@@ -224,25 +236,97 @@ def get_order(order_id: int) -> dict:
 
 def _update_order(order_id: int, **kw):
     o = get_order(order_id)
-    o.update(kw)
+    o.update(kw, updated_at=_now())
     db[f"order:{order_id}"] = o
 
 
+def find_order(order_id: int) -> dict | None:
+    return db.get(f"order:{order_id}")
+
+
 def set_slot(order_id: int, slot: str):
-    _update_order(order_id, slot=slot, status="pending_owner")
+    _update_order(order_id, slot=slot, status="new")
 
 
-def set_status(order_id: int, status: str):
-    _update_order(order_id, status=status)
-    if status == "confirmed":
+def set_status(order_id: int, status: str, reason: str = "") -> str | None:
+    """Change an order's status. Returns an error string, or None if it worked."""
+    status = status.strip().lower()
+    o = find_order(order_id)
+    if not o:
+        return f"Order #{order_id} doesn't exist."
+    if status not in ALLOWED_FROM:
+        return f"Unknown status '{status}'. Use: accepted, ready, done, rejected."
+    if o["status"] not in ALLOWED_FROM[status]:
+        return f"Order #{order_id} is {o['status'].upper()}, can't change it to {status.upper()}."
+    _update_order(order_id, status=status, reason=reason or o.get("reason", ""))
+    if status == "accepted":
         c = get_customer(get_order(order_id)["phone"])
         c["orders_count"] += 1
         c["last_order_at"] = _now()
         _save_customer(c)
+    return None
 
 
 def list_orders() -> list[dict]:
     return sorted((v for k, v in db.items() if k.startswith("order:")), key=lambda o: -o["id"])
+
+
+def open_orders() -> list[dict]:
+    return [o for o in list_orders() if o["status"] in ("new", "accepted", "ready")]
+
+
+def items_text(o: dict) -> str:
+    return ", ".join(f"{l['qty']} x {l['name']}" for l in o["items"])
+
+
+def flags(o: dict) -> list[str]:
+    """Suspicious-order hints for the owner (plain Python)."""
+    out = []
+    if o.get("tier") == "new" and o["total"] >= 150:
+        out.append(f"very large first order (£{o['total']})")
+    since = datetime.now(timezone.utc) - timedelta(minutes=10)
+    recent = [x for x in list_orders() if x["phone"] == o["phone"]
+              and datetime.fromisoformat(x["created_at"]) > since]
+    if len(recent) >= 3:
+        out.append(f"{len(recent)} orders from this contact in 10 min")
+    return out
+
+
+def summary() -> str:
+    today = datetime.now(timezone.utc).date().isoformat()
+    orders = [o for o in list_orders() if o["created_at"].startswith(today) and o["status"] != "awaiting_slot"]
+    paid = [o for o in orders if o["status"] in ("accepted", "ready", "done")]
+    counts: dict[str, int] = {}
+    for o in paid:
+        for l in o["items"]:
+            counts[l["name"]] = counts.get(l["name"], 0) + l["qty"]
+    best = max(counts, key=counts.get) if counts else "-"
+    return (f"📊 Today: {len(orders)} orders, revenue £{sum(o['total'] for o in paid):.2f}\n"
+            f"Best seller: {best}\nOpen: {len(open_orders())}")
+
+
+SHEET_COLUMNS = ["Order ID", "Date & Time", "Customer Name", "Contact", "Items", "Total (£)",
+                 "Pickup/Delivery", "Address", "Time Requested", "Notes", "Status", "Last Updated"]
+
+
+def sheet_rows() -> list[dict]:
+    """Orders in the exact column layout the Devin sheet manager keeps."""
+    rows = []
+    for o in sorted(list_orders(), key=lambda x: x["id"]):
+        if o["status"] == "awaiting_slot":
+            continue  # not a complete order yet
+        notes = "; ".join(x for x in [
+            o.get("notes") or "",
+            f"{o.get('tier')} customer, {o.get('discount_pct', 0):g}% off" if o.get("discount_pct") else "",
+            f"reason: {o['reason']}" if o.get("reason") else "",
+        ] if x)
+        rows.append(dict(zip(SHEET_COLUMNS, [
+            o["id"], o["created_at"][:16].replace("T", " "), o.get("customer_name", ""),
+            o["phone"].removeprefix("web-"), items_text(o), o["total"], "Pickup", "",
+            o.get("slot") or "", notes, o["status"].upper(),
+            o.get("updated_at", o["created_at"])[:16].replace("T", " "),
+        ])))
+    return rows
 
 
 def slots_today() -> list[str]:
