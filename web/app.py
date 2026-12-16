@@ -49,7 +49,8 @@ def customer_facing_text(reply: str) -> str:
 
 
 def sentence_count(reply: str) -> int:
-    return sum(bool(part.strip()) for part in re.split(r"[.!?]+(?=\s|$)", customer_facing_text(reply)))
+    parts = re.split(r"[。！？]+|[.!?]+(?=\s|$)", customer_facing_text(reply))
+    return sum(bool(part.strip()) for part in parts)
 
 
 def request_reply(client: anthropic.Anthropic, messages: list[dict[str, str]], prompt: str) -> str:

@@ -44,6 +44,11 @@ def test_sentence_count_excludes_prices_and_order_json(draft):
     assert browser.sentence_count("The total is £2.50. Pickup is at 10! Is that OK?\nThanks") == 4
 
 
+def test_sentence_count_recognizes_japanese_punctuation_without_spaces():
+    reply = "こんにちは！クロワッサンは£2.50です。お持ち帰りですね。お名前を教えていただけますか？"
+    assert browser.sentence_count(reply) == 4
+
+
 @pytest.mark.parametrize("rewrite_complies", [True, False])
 def test_chat_retries_overlong_reply_once_and_preserves_order(draft, monkeypatch, tmp_path, rewrite_complies):
     db = tmp_path / "orders.db"
