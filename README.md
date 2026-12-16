@@ -1,11 +1,18 @@
-# ShopAgent 💐 an AI order assistant for small shops
+# Dot 💐 an AI order assistant for small shops
 
-Small shops (a florist, a butcher) get orders as messy chat messages and voice notes. ShopAgent turns them
+Small shops (a florist, a butcher) get orders as messy chat messages and voice notes. Dot turns them
 into exact, priced orders, gives each customer their loyalty discount, lets them pick a click & collect slot,
 and puts the owner in control with one tap. Everything runs on **Modal**, with **Claude** for understanding
 and **Devin** agents keeping the owner's records.
 
-**Live demo:** https://aida-daniyarova5--shopagent-web.us-east.modal.run
+## 🎬 Demo video
+
+<!-- To show the player here: edit this file on github.com and drag the video into this spot. -->
+
+▶️ [Watch the 2-minute demo](Dot-presentation-video.mp4) (voice order → discount → slot → owner accepts → Devin agents update → customer confirmed)
+
+## 🔗 Live demo
+https://aida-daniyarova5--shopagent-web.us-east.modal.run
 
 | Page | Link | Who |
 |---|---|---|

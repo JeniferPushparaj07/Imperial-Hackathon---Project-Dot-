@@ -1,4 +1,4 @@
-# How the Devin agents connect to ShopAgent
+# How the Devin agents connect to Dot
 
 ```
 Customer (web chat / WhatsApp, text or voice)

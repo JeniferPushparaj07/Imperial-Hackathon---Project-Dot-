@@ -74,7 +74,7 @@ def on_event(event: dict) -> dict:
         payload = json.dumps(order_json(event["order"]), ensure_ascii=False)
         out["sheet_manager"] = send(
             "DEVIN_SHEET_SESSION",
-            "NEW ORDER (already validated and priced by the ShopAgent backend: use this order_id, "
+            "NEW ORDER (already validated and priced by the Dot backend: use this order_id, "
             f"copy the values, do not recalculate):\nORDER_CONFIRMED\n{payload}")
         base = os.environ.get("PUBLIC_URL", "<backend url>")
         example = json.dumps({"order_id": event["order"]["id"], "status": "ACCEPTED"})

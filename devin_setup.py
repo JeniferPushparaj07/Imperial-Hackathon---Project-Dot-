@@ -14,7 +14,7 @@ STAY = ("This is a long-running session: after each message, do the work, reply,
 
 SHEET_MANAGER = """You are the order records manager for {shop}. You maintain the order tracker. You never talk to customers.
 
-You receive messages from the ShopAgent backend:
+You receive messages from the Dot backend:
 (a) "NEW ORDER ... ORDER_CONFIRMED {{json}}": already validated and priced by the backend. Use its order_id, copy the values, do not recalculate.
 (b) "STATUS UPDATE {{"order_id": 12, "status": "READY"}}".
 
@@ -74,9 +74,9 @@ def create():
         "Keep the tracker as a markdown table in this chat.\n"
 
     agents = {
-        "DEVIN_SHEET_SESSION": ("ShopAgent · Agent 2 · Order sheet manager",
+        "DEVIN_SHEET_SESSION": ("Dot · Agent 2 · Order sheet manager",
                                 SHEET_MANAGER.format(shop=shop, sheet=sheet, base=base, stay=STAY)),
-        "DEVIN_OWNER_SESSION": ("ShopAgent · Agent 3 · Owner assistant",
+        "DEVIN_OWNER_SESSION": ("Dot · Agent 3 · Owner assistant",
                                 OWNER_ASSISTANT.format(shop=shop, base=base, stay=STAY)),
     }
     for env, (title, prompt) in agents.items():
