@@ -16,6 +16,12 @@ from supabase import create_client
 sb = None
 SPAM_LIMIT = 5
 OPEN_STATUSES = ("NEW", "ACCEPTED", "READY")
+ALLOWED_TRANSITIONS = {
+    "ACCEPTED": ("NEW",),
+    "READY": ("ACCEPTED",),
+    "DONE": ("ACCEPTED", "READY"),
+    "REJECTED": ("NEW", "ACCEPTED", "READY"),
+}
 
 
 def _sb():
@@ -94,9 +100,11 @@ def set_slot(order_id: int, slot: str, phone: str) -> dict | None:
 
 
 def set_status(order_id: int, status: str, reason: str | None = None) -> bool:
+    if status not in ALLOWED_TRANSITIONS:
+        return False
     rows = (_sb().table("orders").update({
         "status": status, "rejection_reason": reason if status == "REJECTED" else None,
-    }).eq("id", order_id).neq("status", status).execute().data)
+    }).eq("id", order_id).in_("status", ALLOWED_TRANSITIONS[status]).execute().data)
     if not rows:
         return False
     if status == "ACCEPTED":

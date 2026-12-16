@@ -284,14 +284,14 @@ class ShopTests(unittest.TestCase):
         self.assertIsNone(shop.set_slot(12, "11:00", CUSTOMER))
 
     def test_accept_counts_once_and_rejection_persists_reason(self):
-        update = self.orders.update.return_value.eq.return_value.neq
+        update = self.orders.update.return_value.eq.return_value.in_
         result = update.return_value.execute.return_value
         result.data = [ORDER]
         with patch.object(shop, "get_customer", return_value={"orders_count": 2}):
             self.assertTrue(shop.set_status(12, "ACCEPTED"))
             result.data = []
             self.assertFalse(shop.set_status(12, "ACCEPTED"))
-        update.assert_called_with("status", "ACCEPTED")
+        update.assert_called_with("status", ("NEW",))
         self.customers.update.assert_called_once()
         fields = self.customers.update.call_args.args[0]
         self.assertEqual(fields["orders_count"], 3)
@@ -300,6 +300,26 @@ class ShopTests(unittest.TestCase):
         result.data = [ORDER]
         self.assertTrue(shop.set_status(12, "REJECTED", "sold out"))
         self.orders.update.assert_called_with({"status": "REJECTED", "rejection_reason": "sold out"})
+
+    def test_status_changes_reject_invalid_transitions(self):
+        def filtered_update(column, allowed):
+            self.assertEqual(column, "status")
+            rows = [ORDER] if source in allowed else []
+            return Mock(execute=Mock(return_value=SimpleNamespace(data=rows)))
+
+        self.assertFalse(shop.set_status(12, "NEW"))
+        self.orders.update.assert_not_called()
+        self.orders.update.return_value.eq.return_value.in_.side_effect = filtered_update
+        for source, target in (
+            ("awaiting_slot", "ACCEPTED"),
+            ("DONE", "ACCEPTED"),
+            ("DONE", "REJECTED"),
+            ("REJECTED", "READY"),
+            ("NEW", "DONE"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertFalse(shop.set_status(12, target))
+        self.customers.update.assert_not_called()
 
     def test_get_order_and_list_open(self):
         select = self.orders.select.return_value
