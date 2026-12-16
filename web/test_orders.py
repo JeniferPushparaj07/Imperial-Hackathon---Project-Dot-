@@ -77,14 +77,10 @@ def test_reports_missing_ai_key(monkeypatch):
     assert response.json()["detail"] == "The AI key isn’t connected yet."
 
 
-@pytest.mark.parametrize("workspace_id", [None, "wrkspc_example"])
-def test_anthropic_workspace_and_safe_error_logging(monkeypatch, caplog, workspace_id):
+def test_anthropic_uses_scoped_key_and_logs_errors_safely(monkeypatch, caplog):
     api_key = "fake-key-for-test"
     monkeypatch.setenv("ANTHROPIC_API_KEY", api_key)
-    if workspace_id is None:
-        monkeypatch.delenv("ANTHROPIC_WORKSPACE_ID", raising=False)
-    else:
-        monkeypatch.setenv("ANTHROPIC_WORKSPACE_ID", workspace_id)
+    monkeypatch.setenv("ANTHROPIC_WORKSPACE_ID", "unused-legacy-workspace")
     claude = MagicMock()
     claude.return_value.__enter__.return_value.messages.create.side_effect = browser.anthropic.APIError(
         f"must include the anthropic-workspace-id header (key: {api_key})",
@@ -97,9 +93,7 @@ def test_anthropic_workspace_and_safe_error_logging(monkeypatch, caplog, workspa
         "/api/chat", json={"messages": [{"role": "user", "content": "Hello"}]}
     )
 
-    assert claude.call_args.kwargs["default_headers"] == (
-        {"anthropic-workspace-id": workspace_id} if workspace_id else None
-    )
+    claude.assert_called_once_with(api_key=api_key, timeout=30, max_retries=0)
     assert response.status_code == 502
     assert response.json()["detail"] == "The assistant is unavailable right now. Please try again."
     assert "must include the anthropic-workspace-id header (key: [REDACTED])" in caplog.text

@@ -93,8 +93,19 @@ function element(tag, value, parent) {
   return node;
 }
 
+function appendEmphasis(node, text) {
+  let end = 0;
+  for (const match of text.matchAll(/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g)) {
+    node.append(text.slice(end, match.index));
+    element(match[1] !== undefined ? 'strong' : 'em', match[1] ?? match[2], node);
+    end = match.index + match[0].length;
+  }
+  node.append(text.slice(end));
+}
+
 function bubble(text, customer = false) {
-  const node = element('p', text, transcript);
+  const node = element('p', '', transcript);
+  appendEmphasis(node, text);
   node.className = customer ? 'bubble customer' : 'bubble';
   node.dir = 'auto';
   transcript.scrollTop = transcript.scrollHeight;

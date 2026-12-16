@@ -74,12 +74,8 @@ def chat(body: Chat):
     ):
         raise HTTPException(422, "Chat history must alternate and end with a customer message.")
 
-    workspace_id = os.getenv("ANTHROPIC_WORKSPACE_ID")
-    headers = {"anthropic-workspace-id": workspace_id} if workspace_id else None
     try:
-        with anthropic.Anthropic(
-            api_key=api_key, default_headers=headers, timeout=30, max_retries=0
-        ) as client:
+        with anthropic.Anthropic(api_key=api_key, timeout=30, max_retries=0) as client:
             response = client.messages.create(
                 model=MODEL,
                 max_tokens=1200,
