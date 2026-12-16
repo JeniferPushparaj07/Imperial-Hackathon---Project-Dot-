@@ -57,6 +57,17 @@ totals (UTC). New orders are flagged at 3 orders from the same phone within 10 m
 a first order of £100 or more. Override those defaults with `SUSPICIOUS_ORDER_COUNT`,
 `SUSPICIOUS_WINDOW_MINUTES`, and `SUSPICIOUS_FIRST_ORDER_TOTAL`.
 
+## Owner dashboard
+
+Run `python owner_server.py` and open [http://localhost:8080/owner](http://localhost:8080/owner).
+The page polls the order backend every three seconds. Confirm and Decline update pending orders.
+Set `PORT` or `BACKEND_URL` to override the defaults. The local server relays API calls without
+requiring browser CORS access. You can also open `owner.html` directly if the backend allows CORS,
+or point it to a different backend with `?api=https://…`.
+
+Use the proxy on a trusted network only. It exposes order data and owner actions without adding
+authentication; do not publish it as-is.
+
 ## Test the brain locally
 ```bash
 pip install anthropic pydantic

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orders · Dot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      --ink: #262523;
+      --muted: #645e58;
+      --border: #e6e1dc;
+      --accent: #235844;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #f8f6f2; }
+    main { max-width: 72rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header, .card-head, .total, .items li {
+      display: flex; justify-content: space-between; gap: .75rem; align-items: baseline;
+    }
+    header, .card-head { flex-wrap: wrap; }
+    header { align-items: end; margin-bottom: 1.5rem; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(2rem, 7vw, 3.25rem); line-height: 1.1; }
+    h2 { font-size: 1.3rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    .tools, nav, .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .muted, .summary dt, .items span:last-child { color: var(--muted); }
+    .summary {
+      margin: 0 0 1.5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+      gap: .65rem;
+    }
+    .summary div, article { background: #fff; border: 1px solid var(--border); border-radius: .9rem; padding: 1rem; }
+    .summary dd { margin: .2rem 0 0; font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+    nav { margin-bottom: 1rem; }
+    button {
+      cursor: pointer; border: 1px solid #bdb5ad; border-radius: .6rem; font: inherit;
+      font-weight: 650; min-height: 2.75rem; padding: .4rem .8rem; color: var(--ink); background: #fff;
+    }
+    button:focus-visible { outline: 3px solid #6e5dbe; outline-offset: 3px; }
+    button:disabled { opacity: .6; cursor: wait; }
+    button[aria-pressed="true"], .confirm { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .decline { color: #842c38; border-color: #d3aab1; }
+    #orders {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+      gap: 1rem; align-items: start;
+    }
+    article { min-width: 0; overflow-wrap: anywhere; }
+    .pill {
+      display: inline-block; border-radius: 99rem; padding: .2rem .65rem;
+      background: #eae7e1; color: #494641; font-size: .85rem; font-weight: 700;
+    }
+    .pill[data-state="active"] { background: #dcefe5; color: var(--accent); }
+    .pill[data-state="pending"] { background: #fff0c9; color: #69460e; }
+    .pill[data-state="error"] { background: #f8e4e6; color: #842c38; }
+    .items { list-style: none; padding: .75rem 0; margin: .75rem 0; border-block: 1px solid var(--border); }
+    .items li + li { margin-top: .3rem; }
+    .items li span:last-child, .total strong { white-space: nowrap; }
+    .detail, .actions { margin-top: .65rem; }
+    #message { margin-bottom: .65rem; }
+    #toast:not(:empty) {
+      position: fixed; inset: auto 1rem 1rem auto; max-width: min(26rem, calc(100% - 2rem));
+      padding: .75rem 1rem; border-radius: .65rem; color: #fff; background: var(--ink);
+      overflow-wrap: anywhere; box-shadow: 0 .25rem 1.25rem #0003;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">Dot · Owner</p><h1>Orders</h1></div>
+      <div class="tools">
+        <span id="live" class="pill">Connecting…</span>
+        <span id="updated" class="muted"></span>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </header>
+    <dl class="summary" aria-label="Order summary">
+      <div><dt>Open</dt><dd id="open-count">—</dd></div>
+      <div><dt>Total orders</dt><dd id="order-count">—</dd></div>
+      <div><dt>Revenue</dt><dd id="revenue">—</dd></div>
+      <div><dt>Best seller</dt><dd id="best-seller">—</dd></div>
+    </dl>
+    <nav id="filters" aria-label="Filter orders">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="pending" aria-pressed="false">Pending</button>
+      <button type="button" data-filter="active" aria-pressed="false">Active</button>
+      <button type="button" data-filter="closed" aria-pressed="false">Closed</button>
+    </nav>
+    <p id="message" class="muted" role="status">Loading orders…</p>
+    <section id="orders" aria-label="Order list"></section>
+  </main>
+  <div id="toast" role="status"></div>
+  <script>
+    const backend = "https://aida-daniyarova5--shopagent-web.us-east.modal.run";
+    const api = (new URLSearchParams(location.search).get("api")
+      || (location.protocol === "file:" ? backend : "")).replace(/\/+$/, "");
+    const currency = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+    const timestamp = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    const clock = new Intl.DateTimeFormat("en-GB", { timeStyle: "medium" });
+    const byId = id => document.getElementById(id);
+    const actionable = new Set(["new", "pending", "pending_owner"]);
+    const active = new Set(["accepted", "confirmed", "ready"]);
+    const closed = new Set(["done", "collected", "rejected", "declined"]);
+    const rejected = new Set(["rejected", "declined", "awaiting_slot"]);
+    const submitting = new Set();
+    let orders = [];
+    let filter = "all";
+    let loaded = false;
+    let loadError = "";
+    let request;
+    let toastTimer;
+
+    function node(tag, content, className) {
+      const el = document.createElement(tag);
+      if (content != null) el.textContent = content;
+      if (className) el.className = className;
+      return el;
+    }
+
+    const status = order => String(order.status || "unknown").toLowerCase();
+    const group = order => active.has(status(order)) ? "active"
+      : closed.has(status(order)) ? "closed"
+      : actionable.has(status(order)) || status(order) === "awaiting_slot" ? "pending" : "";
+    const gbp = total => currency.format(Number(total) || 0);
+
+    function renderSummary() {
+      let open = 0;
+      let revenue = 0;
+      const sales = new Map();
+      for (const order of orders) {
+        if (["pending", "active"].includes(group(order))) open++;
+        if (rejected.has(status(order))) continue;
+        revenue += Number(order.total) || 0;
+        for (const item of order.items || []) {
+          sales.set(item.name, (sales.get(item.name) || 0) + (Number(item.qty) || 0));
+        }
+      }
+      const best = [...sales].sort((a, b) => b[1] - a[1])[0];
+      byId("open-count").textContent = open;
+      byId("order-count").textContent = orders.length;
+      byId("revenue").textContent = gbp(revenue);
+      byId("best-seller").textContent = best ? best[0] : "—";
+    }
+
+    function renderCard(order) {
+      const card = node("article");
+      const head = node("div", null, "card-head");
+      const badge = node("span", status(order).replace(/_/g, " ").toUpperCase(), "pill");
+      badge.dataset.state = group(order);
+      head.append(node("h2", "Order #" + order.id), badge);
+      card.append(head);
+      const date = new Date(order.created_at);
+      if (order.created_at && !Number.isNaN(date.getTime())) {
+        const time = node("time", timestamp.format(date), "muted");
+        time.dateTime = date.toISOString();
+        card.append(time);
+      }
+      const contact = [order.customer_name, order.phone].filter(Boolean).join(" · ");
+      card.append(node("p", contact || "Unknown customer", "detail"));
+      const perks = [order.tier, Number(order.discount_pct) > 0 ? order.discount_pct + "% discount" : ""];
+      if (perks.some(Boolean)) card.append(node("p", perks.filter(Boolean).join(" · "), "muted"));
+
+      const items = node("ul", null, "items");
+      for (const item of order.items || []) {
+        const row = node("li");
+        row.append(node("span", item.qty + " × " + item.name), node("span", gbp(item.line_total)));
+        items.append(row);
+      }
+      if (items.childElementCount) card.append(items);
+      const total = node("div", null, "total detail");
+      total.append(node("span", order.slot ? "Pickup: " + order.slot : "Pickup time not set"), node("strong", gbp(order.total)));
+      card.append(total);
+      if (String(order.notes || "").trim()) card.append(node("p", "Notes: " + order.notes, "detail"));
+      if (String(order.reason || "").trim()) card.append(node("p", "Reason: " + order.reason, "detail"));
+
+      if (actionable.has(status(order))) {
+        const actions = node("div", null, "actions");
+        for (const [label, choice] of [["Confirm", "ok"], ["Decline", "no"]]) {
+          const button = node("button", label, label.toLowerCase());
+          button.type = "button";
+          button.disabled = submitting.has(String(order.id));
+          button.addEventListener("click", () => submitChoice(order.id, choice));
+          actions.append(button);
+        }
+        card.append(actions);
+      }
+      return card;
+    }
+
+    function renderOrders() {
+      const visible = orders.filter(order => filter === "all" || group(order) === filter);
+      byId("orders").replaceChildren(...visible.map(renderCard));
+      renderMessage(visible.length > 0);
+    }
+
+    function renderMessage(hasOrders) {
+      byId("message").textContent = loadError
+        || (hasOrders ? "" : filter === "all" ? "No orders yet." : "No orders in this view.");
+    }
+
+    function updateLive(text, state) {
+      const live = byId("live");
+      live.textContent = text;
+      live.dataset.state = state;
+    }
+
+    function refreshOrders() {
+      if (request) return request;
+      request = (async () => {
+        try {
+          const response = await fetch(api + "/api/orders", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const next = await response.json();
+          if (!Array.isArray(next)) throw new Error("Unexpected order response");
+          loaded = true;
+          loadError = "";
+          if (JSON.stringify(next) !== JSON.stringify(orders) || !byId("updated").textContent) {
+            orders = next;
+            renderSummary();
+            renderOrders();
+          } else {
+            renderMessage(byId("orders").childElementCount > 0);
+          }
+          updateLive("Live · 3s", "active");
+          byId("updated").textContent = "Updated " + clock.format(new Date());
+        } catch (error) {
+          updateLive("Not connected", "error");
+          loadError = loaded
+            ? "Could not refresh. Showing the last available orders."
+            : "Could not load orders. Try Refresh.";
+          renderMessage(false);
+        } finally {
+          request = undefined;
+        }
+      })();
+      return request;
+    }
+
+    function toast(message) {
+      byId("toast").textContent = message;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { byId("toast").textContent = ""; }, 6000);
+    }
+
+    async function submitChoice(id, choice) {
+      const key = String(id);
+      if (submitting.has(key)) return;
+      submitting.add(key);
+      renderOrders();
+      try {
+        const response = await fetch(api + "/api/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: "owner", choice: choice + ":" + id }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result?.ok === false || result?.success === false || result?.error) {
+          const detail = result?.error || result?.detail;
+          throw new Error(typeof detail === "string" ? detail : "HTTP " + response.status);
+        }
+        toast("Order #" + id + (choice === "ok" ? " confirmed." : " declined."));
+      } catch (error) {
+        toast("Could not update order #" + id + ": " + error.message);
+      } finally {
+        if (request) await request;
+        await refreshOrders();
+        submitting.delete(key);
+        renderOrders();
+      }
+    }
+
+    byId("filters").addEventListener("click", event => {
+      const next = event.target.dataset.filter;
+      if (!next) return;
+      filter = next;
+      for (const button of byId("filters").children) {
+        button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+      }
+      if (loaded) renderOrders();
+    });
+    byId("refresh").addEventListener("click", refreshOrders);
+    refreshOrders();
+    setInterval(refreshOrders, 3000);
+  </script>
+</body>
+</html>
