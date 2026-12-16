@@ -18,10 +18,12 @@ from pathlib import Path
 
 import modal
 
+import guardrails
+
 db = modal.Dict.from_name("shopagent-db", create_if_missing=True)
 DEFAULT_FILE = Path(__file__).with_name("menu.xlsx")
-SPAM_LIMIT = 5
-SHOP_NAME = os.environ.get("SHOP_NAME", "Petal & Stem")
+SPAM_LIMIT = guardrails.SPAM_LIMIT
+SHOP_NAME = os.environ.get("SHOP_NAME", "Dot")
 # Order lifecycle (same names as the Devin agents use, upper-cased in the sheet):
 # awaiting_slot -> new -> accepted -> ready -> done ; new/accepted/ready -> rejected
 STATUSES = ("new", "accepted", "ready", "done", "rejected")
@@ -156,14 +158,17 @@ def reset_demo() -> str:
     return "demo reset: menu reloaded, customers and orders cleared"
 
 
-# ---------- Customers + spam guard ----------
+# ---------- Customers + guardrails (thank-you stop & anti-abuse) ----------
 def get_customer(phone: str) -> dict:
     key = f"cust:{_digits(phone)}"
     c = db.get(key)
     if c is None:
         c = {"phone": _digits(phone), "name": None, "orders_count": 0,
-             "last_order_at": None, "hi_streak": 0, "muted": False}
+             "last_order_at": None, "hi_streak": 0, "continuous_msgs": 0,
+             "closed": False, "muted": False}
         db[key] = c
+    else:
+        guardrails.ensure_guard_fields(c)
     return c
 
 
@@ -171,16 +176,34 @@ def _save_customer(c: dict):
     db[f"cust:{c['phone']}"] = c
 
 
+def check_customer_message(phone: str, text: str) -> tuple[bool, str | None]:
+    """Pre-LLM guardrail check: thank-you auto-stop, abuse detection, >5 continuous messages."""
+    c = get_customer(phone)
+    allowed, reason = guardrails.check_incoming(c, text)
+    _save_customer(c)
+    return allowed, reason
+
+
+def record_customer_intent(phone: str, intent: str) -> tuple[bool, str | None]:
+    """Post-extraction guardrail check for thanks / abuse / spam streaks."""
+    c = get_customer(phone)
+    allowed, reason = guardrails.record_intent(c, intent)
+    _save_customer(c)
+    return allowed, reason
+
+
+def reset_chat(phone: str) -> dict:
+    """Open a fresh chat for a customer (reopens after 'thank you'; keeps abusive mutes)."""
+    c = get_customer(phone)
+    guardrails.on_new_chat(c)
+    _save_customer(c)
+    return c
+
+
 def is_spam(phone: str, intent: str) -> bool:
     """Count consecutive non-order messages. Above SPAM_LIMIT the bot goes silent."""
-    c = get_customer(phone)
-    if intent == "order":
-        c.update(hi_streak=0, muted=False)
-    else:
-        c["hi_streak"] += 1
-        c["muted"] = c["hi_streak"] > SPAM_LIMIT
-    _save_customer(c)
-    return c["muted"]
+    allowed, _ = record_customer_intent(phone, intent)
+    return not allowed
 
 
 # ---------- Menu, tiers, pricing (all maths in Python, never in the LLM) ----------
@@ -246,6 +269,10 @@ def find_order(order_id: int) -> dict | None:
 
 def set_slot(order_id: int, slot: str):
     _update_order(order_id, slot=slot, status="new")
+    o = get_order(order_id)
+    c = get_customer(o["phone"])
+    guardrails.on_slot_picked(c)
+    _save_customer(c)
 
 
 def set_status(order_id: int, status: str, reason: str = "") -> str | None:

@@ -10,6 +10,8 @@ import os
 import re
 import uuid
 
+from pathlib import Path
+
 import modal
 
 app = modal.App("shopagent")
@@ -20,8 +22,9 @@ outbox = modal.Queue.from_name("shopagent-outbox", create_if_missing=True)  # bo
 web_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("fastapi[standard]", "httpx", "anthropic", "pydantic", "openpyxl")
-    .add_local_python_source("brain", "shop", "webchat", "devin")
+    .add_local_python_source("brain", "guardrails", "shop", "webchat", "devin")
     .add_local_file("menu.xlsx", "/root/menu.xlsx")  # default menu/offers/demo customers
+    .add_local_file("static/dot-logo.png", "/root/static/dot-logo.png")
 )
 
 # Whisper runs on a T4 GPU when WHISPER_GPU=T4 is set at serve/deploy time, otherwise on CPU.
@@ -169,6 +172,13 @@ OWNER_WORDS = {"accept": "accepted", "ok": "accepted", "yes": "accepted", "confi
                "ready": "ready", "done": "done", "collected": "done",
                "reject": "rejected", "decline": "rejected", "no": "rejected"}
 
+CHOICE_STATUS = {
+    "accepted": "accepted", "ok": "accepted", "confirm": "accepted", "yes": "accepted",
+    "rejected": "rejected", "decline": "rejected", "no": "rejected",
+    "ready": "ready",
+    "done": "done", "collected": "done",
+}
+
 
 def owner_command(text: str):
     """Owner's casual commands, parsed in plain Python. Never guesses an order number."""
@@ -217,6 +227,9 @@ def process_message(msg: dict):
         reply_id = (inter.get("list_reply") or inter.get("button_reply"))["id"]
         kind, rest = reply_id.split(":", 1)
         if kind == "slot":
+            c = shop.get_customer(phone)
+            if c.get("muted") or c.get("closed"):
+                return
             order_id, slot = rest.split(":", 1)
             o = shop.get_order(int(order_id))
             if o["phone"] != phone or o["status"] != "awaiting_slot":
@@ -226,8 +239,8 @@ def process_message(msg: dict):
             o = shop.get_order(int(order_id))
             send_owner_buttons(o)
             _notify_devin({"type": "new_order", "order": o})
-        elif kind in ("accepted", "rejected", "ready", "done") and phone in owners:
-            result = apply_status(int(rest), kind)
+        elif kind in CHOICE_STATUS and phone in owners:
+            result = apply_status(int(rest), CHOICE_STATUS[kind])
             if "->" not in result:
                 send_owner(result)  # error, e.g. already handled
         return
@@ -249,26 +262,37 @@ def process_message(msg: dict):
     else:
         return
 
-    # 3) Understand, then the spam guard (plain Python)
+    # 3) Pre-LLM guardrails: thank-you auto-stop, anti-abuse, >5 continuous messages
+    allowed, reason = shop.check_customer_message(phone, text)
+    if not allowed:
+        print("suppressed", phone, reason)
+        return
+
+    # 4) Understand via Claude, then post-extraction guardrails
     menu = shop.get_menu()
     order = brain.extract_order(text, menu)
     if order.get("customer_name"):
         c = shop.get_customer(phone)
         c["name"] = order["customer_name"]
         shop._save_customer(c)
-    if shop.is_spam(phone, order["intent"]):
-        print("muted", phone)
+    allowed, reason = shop.record_customer_intent(phone, order["intent"])
+    if not allowed:
+        print("suppressed", phone, reason)
         return
     if order["intent"] != "order" or not order["items"]:
-        names = ", ".join(m["name"] for m in menu[:5])
-        send_text(phone, f"Hi! 🌸 Today we have: {names}. What would you like?")
+        try:
+            reply = brain.write_grounded_reply(text, menu, order["intent"])
+        except Exception:
+            names = ", ".join(m["name"] for m in menu[:5])
+            reply = f"Hi! Welcome to {shop.SHOP_NAME}. Today we have: {names}. What can I get for you?"
+        send_text(phone, reply)
         return
 
-    # 4) Price in Python, reply by Claude, slots as a list
+    # 5) Price in Python, reply by Claude, slots as a list
     pricing = shop.price(order, phone)
     if not pricing["lines"]:
         names = ", ".join(m["name"] for m in menu[:5])
-        send_text(phone, f"Sorry, that's not on today's menu 🌸 We have: {names}.")
+        send_text(phone, f"Sorry, we don't have that on today's {shop.SHOP_NAME} menu. Today we have: {names}.")
         return
     blocked = shop.limit_error(pricing, phone)
     if blocked:
@@ -293,7 +317,7 @@ def _web_user(raw: str) -> str:
 @modal.asgi_app()
 def web():
     from fastapi import FastAPI, Request
-    from fastapi.responses import HTMLResponse, PlainTextResponse
+    from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 
     import webchat
 
@@ -302,6 +326,13 @@ def web():
     def _new_msg(user: str, **kw) -> dict:
         return {"id": uuid.uuid4().hex, "from": _web_user(user), **kw}
 
+    @api.get("/logo.png")
+    def dot_logo():
+        for candidate in (Path("/root/static/dot-logo.png"), Path(__file__).with_name("static") / "dot-logo.png"):
+            if candidate.exists():
+                return FileResponse(candidate, media_type="image/png")
+        return PlainTextResponse("not found", status_code=404)
+
     @api.get("/", response_class=HTMLResponse)
     def customer_page():
         return webchat.page(owner=False)
@@ -309,6 +340,13 @@ def web():
     @api.get("/owner", response_class=HTMLResponse)
     def owner_page():
         return webchat.page(owner=True)
+
+    @api.post("/api/new-chat")
+    def new_chat(body: dict):
+        import shop
+        user = body.get("user", "")
+        c = shop.reset_chat(_web_user(user))
+        return {"ok": True, "muted": bool(c.get("muted"))}
 
     @api.post("/api/send")
     async def web_send(body: dict):
@@ -384,6 +422,23 @@ def web():
     def get_summary():
         import shop
         return {"summary": shop.summary(), "open": shop.open_orders()}
+
+    @api.get("/api/workflow/status")
+    def workflow_status():
+        import shop
+        orders = shop.list_orders()
+        counts = {"awaiting_slot": 0, "new": 0, "accepted": 0, "ready": 0, "done": 0, "rejected": 0}
+        for o in orders:
+            s = o.get("status", "")
+            counts[s] = counts.get(s, 0) + 1
+        return {
+            "shop": shop.SHOP_NAME,
+            "menu_count": len(shop.get_menu()),
+            "orders_total": len(orders),
+            "counts": counts,
+            "sheet_rows": len(shop.sheet_rows()),
+            "guardrails": {"spam_limit": shop.SPAM_LIMIT, "thank_you_stop": True, "grounded": True},
+        }
 
     @api.post("/api/reset")
     def reset():
