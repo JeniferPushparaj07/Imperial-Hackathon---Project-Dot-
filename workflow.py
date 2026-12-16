@@ -11,6 +11,7 @@ Run locally:
 import csv
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Request
@@ -38,6 +39,16 @@ OWNER_CHOICE_MAP = {
     "done": "done",
     "collected": "done",
 }
+
+ALLOWED_PROXY_PATHS = {"orders", "sheet-rows", "summary", "status", "menu", "sync", "inbox"}
+
+
+def _is_cross_origin(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    host = request.headers.get("host", "")
+    return bool(host and urlparse(origin).netloc.lower() != host.lower())
 
 
 def normalize_owner_choice(choice: str) -> str:
@@ -110,7 +121,9 @@ def create_app(backend_url: str | None = None) -> FastAPI:
         return webchat.page(owner=True)
 
     @api.post("/api/new-chat")
-    async def new_chat(body: dict):
+    async def new_chat(request: Request, body: dict):
+        if _is_cross_origin(request):
+            return PlainTextResponse("cross-origin write forbidden", status_code=403)
         user = str(body.get("user", ""))
         st = _state(user)
         guardrails.on_new_chat(st)
@@ -122,7 +135,9 @@ def create_app(backend_url: str | None = None) -> FastAPI:
         return {"ok": True, "muted": bool(st.get("muted"))}
 
     @api.post("/api/send")
-    async def send(body: dict):
+    async def send(request: Request, body: dict):
+        if _is_cross_origin(request):
+            return PlainTextResponse("cross-origin write forbidden", status_code=403)
         user = str(body.get("user", ""))
         payload = dict(body)
 
@@ -146,6 +161,8 @@ def create_app(backend_url: str | None = None) -> FastAPI:
 
     @api.post("/api/voice")
     async def voice(request: Request, user: str):
+        if _is_cross_origin(request):
+            return PlainTextResponse("cross-origin write forbidden", status_code=403)
         st = _state(user)
         if st.get("muted") or st.get("closed"):
             return {"ok": True, "suppressed": True}
@@ -187,6 +204,10 @@ def create_app(backend_url: str | None = None) -> FastAPI:
 
     @api.api_route("/api/{path:path}", methods=["GET", "POST"])
     async def proxy_api(path: str, request: Request):
+        if path not in ALLOWED_PROXY_PATHS:
+            return PlainTextResponse("not found", status_code=404)
+        if request.method == "POST" and _is_cross_origin(request):
+            return PlainTextResponse("cross-origin write forbidden", status_code=403)
         url = f"{base}/api/{path}"
         params = dict(request.query_params)
         async with httpx.AsyncClient(timeout=25) as client:
