@@ -1,6 +1,6 @@
-# Dot 💐 an AI order assistant for small shops
+# Dot 💐 an AI order assistant for small shops.
 
-Small shops (a florist, a butcher) get orders as messy chat messages and voice notes. Dot turns them
+Small shops (a florist, a butcher, a home bakery, etc) get orders as messy chat messages and voice notes. Dot turns them
 into exact, priced orders, gives each customer their loyalty discount, lets them pick a click & collect slot,
 and puts the owner in control with one tap. Everything runs on **Modal**, with **Claude** for understanding
 and **Devin** agents keeping the owner's records.
