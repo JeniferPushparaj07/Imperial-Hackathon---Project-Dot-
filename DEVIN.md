@@ -47,3 +47,15 @@ For every status change call `POST /api/status` with `{"order_id": N, "status": 
 again. If the response has `"ok": false`, tell the owner the `result` text.
 For "orders" / "summary" use `GET /api/summary`.
 The owner can also do all of this directly in the `/owner` page with buttons or the same text commands.
+
+## Push mode: Modal sends events into the running Devin sessions (Devin API v3)
+Set these in the Modal secret `shop-secrets`. Without them nothing is sent, and the agents can still poll the endpoints.
+- `DEVIN_API_KEY`: `cog_...` key. Devin → Settings → Devin API → Service users → Provision (role Member)
+- `DEVIN_ORG_ID`: `org-...`, shown at the top of Settings → Devin API
+- `DEVIN_SHEET_SESSION`: Agent 2's session URL or id (`app.devin.ai/sessions/<id>`)
+- `DEVIN_OWNER_SESSION`: Agent 3's session URL or id
+- `PUBLIC_URL`: the backend base URL (so Agent 3 knows where to call `/api/status`)
+
+Events: when a customer picks a slot, Agent 2 receives `NEW ORDER ... ORDER_CONFIRMED {json with order_id}` and Agent 3
+receives the alert. Every status change sends `STATUS UPDATE {"order_id": N, "status": "ACCEPTED"}` to Agent 2.
+Check: `GET /api/devin` shows which connections are configured.
