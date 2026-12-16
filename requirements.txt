@@ -1,6 +1,6 @@
 modal
 anthropic
 pydantic
-supabase
+openpyxl
 fastapi[standard]
 httpx

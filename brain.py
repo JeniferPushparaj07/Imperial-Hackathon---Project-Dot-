@@ -37,7 +37,7 @@ def extract_order(text: str, menu: list[dict]) -> dict:
             "You extract orders for a small local shop. Today's menu:\n"
             f"{_menu_text(menu)}\n\n"
             "Rules: ignore filler words and noise from voice transcripts. "
-            "Map each requested product to the exact menu name. "
+            "Map each requested product to the exact menu name. If no quantity is said, qty=1. "
             "If something is not on the menu, do NOT invent it: put it in notes. "
             "intent=greeting for hi/hello with no request, question for questions without an order."
         ),
