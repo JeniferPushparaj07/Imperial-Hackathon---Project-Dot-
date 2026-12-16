@@ -313,8 +313,14 @@ def web():
     @api.post("/api/send")
     async def web_send(body: dict):
         user = body.get("user", "")
-        if body.get("choice"):
-            msg = _new_msg(user, type="interactive", interactive={"button_reply": {"id": body["choice"]}})
+        choice = body.get("choice")
+        if choice:
+            if user == "owner" and isinstance(choice, str):
+                action, separator, order_id = choice.partition(":")
+                alias = {"ok": "accepted", "no": "rejected"}.get(action)
+                if alias and separator and order_id.isdecimal():
+                    choice = f"{alias}:{order_id}"
+            msg = _new_msg(user, type="interactive", interactive={"button_reply": {"id": choice}})
         else:
             msg = _new_msg(user, type="text", text={"body": str(body.get("text", ""))[:2000]})
         await process_message.spawn.aio(msg)
