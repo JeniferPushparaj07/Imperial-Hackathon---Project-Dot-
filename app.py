@@ -210,6 +210,9 @@ def process_message(msg: dict):
         reply_id = (inter.get("list_reply") or inter.get("button_reply"))["id"]
         kind, rest = reply_id.split(":", 1)
         if kind == "slot":
+            c = shop.get_customer(phone)
+            if c.get("muted") or c.get("closed"):
+                return
             order_id, slot = rest.split(":", 1)
             o = shop.get_order(int(order_id))
             if o["phone"] != phone or o["status"] != "awaiting_slot":

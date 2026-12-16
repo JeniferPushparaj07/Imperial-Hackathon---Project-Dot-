@@ -147,6 +147,10 @@ def create_app(backend_url: str | None = None) -> FastAPI:
         else:
             st = _state(user)
             if payload.get("choice"):
+                if st.get("muted"):
+                    return {"ok": True, "suppressed": True, "reason": "muted"}
+                if st.get("closed"):
+                    return {"ok": True, "suppressed": True, "reason": "closed_after_thanks"}
                 if str(payload["choice"]).startswith("slot:"):
                     guardrails.on_slot_picked(st)
             else:

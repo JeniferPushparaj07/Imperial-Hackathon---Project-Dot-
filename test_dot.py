@@ -144,6 +144,28 @@ class TestWorkflowAndUI(unittest.TestCase):
         self.assertIn("Confirm", owner)
         self.assertIn("Decline", owner)
 
+    def test_csv_formula_sanitization(self):
+        self.assertEqual(workflow._safe_csv_value("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0")
+        self.assertEqual(workflow._safe_csv_value("+1+1"), "'+1+1")
+        self.assertEqual(workflow._safe_csv_value("@SUM(A1)"), "'@SUM(A1)")
+        self.assertEqual(workflow._safe_csv_value("Red roses bouquet"), "Red roses bouquet")
+
+    def test_gateway_security_and_slot_closure(self):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(workflow.create_app("http://127.0.0.1:9"))
+        # Unknown/dangerous paths like /api/reset are blocked
+        self.assertEqual(client.post("/api/reset").status_code, 404)
+        # Cross-origin POST writes are blocked
+        r = client.post("/api/new-chat", json={"user": "123"}, headers={"Origin": "https://evil.example"})
+        self.assertEqual(r.status_code, 403)
+        # Slot choices after 'thank you' are suppressed
+        r1 = client.post("/api/send", json={"user": "447000111222", "text": "Thank you!"})
+        self.assertTrue(r1.json().get("suppressed"))
+        r2 = client.post("/api/send", json={"user": "447000111222", "choice": "slot:101:18:00"})
+        self.assertTrue(r2.json().get("suppressed"))
+        self.assertEqual(r2.json().get("reason"), "closed_after_thanks")
+
 
 if __name__ == "__main__":
     unittest.main()
