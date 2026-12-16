@@ -1,5 +1,6 @@
 import json
 import shutil
+import socket
 import subprocess
 import threading
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from owner_server import create_server
+from owner_server import OwnerHandler, create_server
 
 
 class OrderBackend(BaseHTTPRequestHandler):
@@ -51,6 +52,17 @@ class OwnerServerTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.headers.get_content_type(), "text/html")
                 self.assertIn(b"<title>Orders", response.read())
+
+    def test_handler_sets_timeout_on_incoming_socket(self):
+        incoming, peer = socket.socketpair()
+        with incoming, peer:
+            handler = OwnerHandler.__new__(OwnerHandler)
+            handler.request = incoming
+            handler.setup()
+            try:
+                self.assertEqual(incoming.gettimeout(), 10)
+            finally:
+                handler.finish()
 
     def test_proxies_orders_and_preserves_query(self):
         with urlopen(self.base + "/api/orders?status=pending", timeout=2) as response:

@@ -18,6 +18,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class OwnerHandler(BaseHTTPRequestHandler):
+    timeout = 10
+
     def _send(self, status, content_type, body):
         self.send_response(status)
         if content_type:
